@@ -1,7 +1,7 @@
 # e-Life for Home Assistant
 
-e편한세상 아파트의 **스마트 e-Life** 월패드 기기(에어컨, 난방, 조명, 환기, 엘리베이터 호출)를 Home Assistant에서 제어하는 비공식 통합구성요소입니다.
-e-Life 앱이 쓰는 클라우드 API로 동작하므로 월패드에 별도 장비를 연결할 필요가 없습니다.
+An unofficial Home Assistant integration for **Smart e-Life** wall pads in e-Pyeonhan Sesang (e편한세상) apartments, controlling AC, floor heating, lights, ventilation and elevator calls.
+It talks to the same cloud API as the e-Life app, so no extra hardware is needed on the wall pad.
 
 > 이 프로젝트는 DL E&C와 관련이 없는 비공식 프로젝트입니다. 서버 정책이 바뀌면 언제든 동작하지 않을 수 있습니다.
 
