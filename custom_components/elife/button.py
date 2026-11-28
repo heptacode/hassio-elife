@@ -1,42 +1,33 @@
+"""Button platform: elevator call."""
+
 from __future__ import annotations
 
-import logging
-
 from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
-from .coordinator import ELifeCoordinator
+from .coordinator import ELifeConfigEntry, ELifeCoordinator
+from .entity import ELifeEntity, handle_errors
 
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: ELifeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coordinator: ELifeCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([ELifeElevatorButton(coordinator)])
+    async_add_entities([ELifeElevatorButton(entry.runtime_data)])
 
 
-class ELifeElevatorButton(CoordinatorEntity[ELifeCoordinator], ButtonEntity):
-    _attr_has_entity_name = True
-    _attr_name = "Elevator Call"
-    _attr_icon = "mdi:elevator"
+class ELifeElevatorButton(ELifeEntity, ButtonEntity):
+    _attr_translation_key = "elevator"
 
     def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_elevator"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, coordinator.entry_id)},
-            "name": "e-Life",
-            "manufacturer": "ELife",
-            "model": "Smart e-Life",
-        }
+        super().__init__(coordinator, "elevator")
 
+    @handle_errors
     async def async_press(self) -> None:
-        await self.coordinator.client.call_elevator(self.coordinator.elevator_uid)
+        await self.coordinator.client.call_elevator(
+            self.coordinator.elevator_uid, self.coordinator.elevator_direction
+        )
