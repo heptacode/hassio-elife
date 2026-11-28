@@ -1,253 +1,193 @@
+"""Sensor platform: outdoor climate, energy, visitor log, EV chargers."""
+
 from __future__ import annotations
 
-import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTemperature
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+    MATCH_ALL,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.typing import StateType
 
-from .const import DOMAIN
-from .coordinator import ELifeCoordinator
+from .coordinator import ELifeConfigEntry, ELifeCoordinator
+from .entity import ELifeEntity
 
-_LOGGER = logging.getLogger(__name__)
+# Coordinator-driven, read-only platform.
+PARALLEL_UPDATES = 0
 
-_DEVICE_INFO_TEMPLATE = {
-    "name": "e-Life",
-    "manufacturer": "ELife",
-    "model": "Smart e-Life",
-}
+VISITOR_TYPE_CALL = "call"
+VISITOR_TYPE_SECURITY = "security"
+
+
+def _dig(data: Any, *path: str) -> Any:
+    """Safely walk nested dicts/lists; returns None on any missing step."""
+    for key in path:
+        if isinstance(data, dict):
+            data = data.get(key)
+        elif isinstance(data, list) and key.isdigit() and int(key) < len(data):
+            data = data[int(key)]
+        else:
+            return None
+    return data
+
+
+def _to_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _visitor_type(data: dict) -> str | None:
+    call_type = _dig(data, "data", "list", "0", "call_type")
+    if call_type is None:
+        return None
+    return VISITOR_TYPE_CALL if str(call_type) == "1" else VISITOR_TYPE_SECURITY
+
+
+def _charger_list(data: dict) -> list:
+    lst = _dig(data, "data", "list")
+    return lst if isinstance(lst, list) else []
+
+
+@dataclass(frozen=True, kw_only=True)
+class ELifeSensorDescription(SensorEntityDescription):
+    """Describes an e-Life sensor."""
+
+    data_key: str
+    value_fn: Callable[[dict], StateType]
+    attrs_fn: Callable[[dict], dict[str, Any] | None] | None = None
+
+
+SENSORS: tuple[ELifeSensorDescription, ...] = (
+    ELifeSensorDescription(
+        key="outdoor_temp",
+        translation_key="outdoor_temperature",
+        data_key="climate_outdoor",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: _to_float(_dig(d, "data", "weather", "temp")),
+    ),
+    ELifeSensorDescription(
+        key="outdoor_pm10",
+        translation_key="outdoor_pm10",
+        data_key="climate_outdoor",
+        device_class=SensorDeviceClass.PM10,
+        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: _to_float(_dig(d, "data", "air", "pm10value")),
+    ),
+    ELifeSensorDescription(
+        key="outdoor_pm25",
+        translation_key="outdoor_pm25",
+        data_key="climate_outdoor",
+        device_class=SensorDeviceClass.PM25,
+        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: _to_float(_dig(d, "data", "air", "pm25value")),
+    ),
+    ELifeSensorDescription(
+        key="energy",
+        translation_key="energy",
+        data_key="energy",
+        # The response schema is not documented, so the raw payload is
+        # exposed as attributes (excluded from the recorder).
+        value_fn=lambda d: "ok",
+        attrs_fn=lambda d: d.get("data") if isinstance(d.get("data"), dict) else None,
+    ),
+    ELifeSensorDescription(
+        key="last_visitor_time",
+        translation_key="last_visitor_time",
+        data_key="visitor",
+        value_fn=lambda d: _dig(d, "data", "list", "0", "reg_num"),
+    ),
+    ELifeSensorDescription(
+        key="last_visitor_door",
+        translation_key="last_visitor_door",
+        data_key="visitor",
+        value_fn=lambda d: _dig(d, "data", "list", "0", "door_type"),
+    ),
+    ELifeSensorDescription(
+        key="last_visitor_type",
+        translation_key="last_visitor_type",
+        data_key="visitor",
+        device_class=SensorDeviceClass.ENUM,
+        options=[VISITOR_TYPE_CALL, VISITOR_TYPE_SECURITY],
+        value_fn=_visitor_type,
+    ),
+)
+
+CHARGER_SENSOR = ELifeSensorDescription(
+    key="ev_charger",
+    translation_key="ev_charger",
+    data_key="charger",
+    state_class=SensorStateClass.MEASUREMENT,
+    value_fn=lambda d: len(_charger_list(d)),
+    attrs_fn=lambda d: {"list": _charger_list(d)},
+)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: ELifeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coordinator: ELifeCoordinator = hass.data[DOMAIN][entry.entry_id]
-
-    entities: list[SensorEntity] = []
-
-    # Outdoor sensors
-    entities += [
-        ELifeOutdoorTemperature(coordinator),
-        ELifeOutdoorPM10(coordinator),
-        ELifeOutdoorPM25(coordinator),
-    ]
-
-    # Energy sensor
-    entities.append(ELifeEnergySensor(coordinator))
-
-    # Visitor sensors
-    entities += [
-        ELifeLastVisitorTime(coordinator),
-        ELifeLastVisitorDoor(coordinator),
-        ELifeLastVisitorType(coordinator),
-    ]
-
-    # EV charger sensor (only if configured)
-    if coordinator.ev_room_key and coordinator.ev_user_key:
-        entities.append(ELifeChargerSensor(coordinator))
-
-    async_add_entities(entities)
+    coordinator = entry.runtime_data
+    descriptions = list(SENSORS)
+    if coordinator.has_charger:
+        descriptions.append(CHARGER_SENSOR)
+    async_add_entities(
+        (ELifeRawSensor if desc.attrs_fn else ELifeSensor)(coordinator, desc)
+        for desc in descriptions
+    )
 
 
-def _device_info(coordinator: ELifeCoordinator) -> dict:
-    return {"identifiers": {(DOMAIN, coordinator.entry_id)}, **_DEVICE_INFO_TEMPLATE}
+class ELifeSensor(ELifeEntity, SensorEntity):
+    entity_description: ELifeSensorDescription
 
-
-# ---------------------------------------------------------------------------
-# Outdoor weather / air quality
-# ---------------------------------------------------------------------------
-
-class ELifeOutdoorTemperature(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_outdoor_temp"
-    _attr_name = "Outdoor Temperature"
-    _attr_device_class = SensorDeviceClass.TEMPERATURE
-    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
+    def __init__(
+        self, coordinator: ELifeCoordinator, description: ELifeSensorDescription
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
 
     @property
-    def native_value(self) -> float | None:
-        data = self.coordinator.data.get("climate_outdoor")
-        if data is None:
-            return None
-        try:
-            return float(data["data"]["weather"]["temp"])
-        except (KeyError, TypeError, ValueError):
-            return None
-
-
-class ELifeOutdoorPM10(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_outdoor_pm10"
-    _attr_name = "Outdoor PM10"
-    _attr_device_class = SensorDeviceClass.PM10
-    _attr_native_unit_of_measurement = "µg/m³"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
+    def _payload(self) -> dict | None:
+        value = self.coordinator.data.get(self.entity_description.data_key)
+        return value if isinstance(value, dict) else None
 
     @property
-    def native_value(self) -> float | None:
-        data = self.coordinator.data.get("climate_outdoor")
-        if data is None:
-            return None
-        try:
-            return float(data["data"]["air"]["pm10value"])
-        except (KeyError, TypeError, ValueError):
-            return None
-
-
-class ELifeOutdoorPM25(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_outdoor_pm25"
-    _attr_name = "Outdoor PM2.5"
-    _attr_device_class = SensorDeviceClass.PM25
-    _attr_native_unit_of_measurement = "µg/m³"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
+    def available(self) -> bool:
+        return super().available and self._payload is not None
 
     @property
-    def native_value(self) -> float | None:
-        data = self.coordinator.data.get("climate_outdoor")
-        if data is None:
-            return None
-        try:
-            return float(data["data"]["air"]["pm25value"])
-        except (KeyError, TypeError, ValueError):
-            return None
-
-
-# ---------------------------------------------------------------------------
-# Energy
-# ---------------------------------------------------------------------------
-
-class ELifeEnergySensor(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_energy"
-    _attr_name = "Energy"
-    _attr_icon = "mdi:lightning-bolt"
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
+    def native_value(self) -> StateType:
+        payload = self._payload
+        return None if payload is None else self.entity_description.value_fn(payload)
 
     @property
-    def native_value(self) -> str | None:
-        energy = self.coordinator.data.get("energy")
-        if energy is None:
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        payload = self._payload
+        if payload is None or self.entity_description.attrs_fn is None:
             return None
-        # Return raw JSON as state; full data available via extra_state_attributes
-        return "ok"
-
-    @property
-    def extra_state_attributes(self) -> dict | None:
-        energy = self.coordinator.data.get("energy")
-        if energy is None:
-            return None
-        return energy.get("data")
+        return self.entity_description.attrs_fn(payload)
 
 
-# ---------------------------------------------------------------------------
-# Visitor log
-# ---------------------------------------------------------------------------
+class ELifeRawSensor(ELifeSensor):
+    """Sensor exposing a raw payload as attributes."""
 
-def _visitor_list(coordinator: ELifeCoordinator) -> list:
-    visitor = coordinator.data.get("visitor")
-    if visitor is None:
-        return []
-    return visitor.get("data", {}).get("list", [])
-
-
-class ELifeLastVisitorTime(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_last_visitor_time"
-    _attr_name = "Last Visitor Time"
-    _attr_icon = "mdi:doorbell"
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
-
-    @property
-    def native_value(self) -> str | None:
-        lst = _visitor_list(self.coordinator)
-        return lst[0]["reg_num"] if lst else None
-
-
-class ELifeLastVisitorDoor(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_last_visitor_door"
-    _attr_name = "Last Visitor Door"
-    _attr_icon = "mdi:door"
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
-
-    @property
-    def native_value(self) -> str | None:
-        lst = _visitor_list(self.coordinator)
-        return lst[0]["door_type"] if lst else None
-
-
-class ELifeLastVisitorType(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_last_visitor_type"
-    _attr_name = "Last Visitor Type"
-    _attr_icon = "mdi:account-question"
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
-
-    @property
-    def native_value(self) -> str | None:
-        lst = _visitor_list(self.coordinator)
-        if not lst:
-            return None
-        return "호출" if lst[0]["call_type"] == "1" else "방범"
-
-
-# ---------------------------------------------------------------------------
-# EV Charger
-# ---------------------------------------------------------------------------
-
-class ELifeChargerSensor(CoordinatorEntity[ELifeCoordinator], SensorEntity):
-    _attr_has_entity_name = True
-    _attr_unique_id = f"{DOMAIN}_ev_charger"
-    _attr_name = "EV Charger"
-    _attr_icon = "mdi:ev-station"
-    _attr_native_unit_of_measurement = "대"
-
-    def __init__(self, coordinator: ELifeCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = _device_info(coordinator)
-
-    @property
-    def native_value(self) -> int | None:
-        charger = self.coordinator.data.get("charger")
-        if charger is None:
-            return None
-        lst = charger.get("data", {}).get("list", [])
-        return len(lst)
-
-    @property
-    def extra_state_attributes(self) -> dict | None:
-        charger = self.coordinator.data.get("charger")
-        if charger is None:
-            return None
-        return {"list": charger.get("data", {}).get("list", [])}
+    # Raw payloads can be large; keep every attribute out of the recorder.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
