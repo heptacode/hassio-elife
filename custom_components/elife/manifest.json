@@ -1,11 +1,14 @@
 {
   "domain": "elife",
   "name": "e-Life",
-  "version": "0.1.0",
+  "codeowners": ["@heptacode"],
   "config_flow": true,
-  "documentation": "",
-  "requirements": [],
   "dependencies": [],
-  "codeowners": [],
-  "iot_class": "cloud_polling"
+  "documentation": "https://github.com/heptacode/hassio-elife",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/heptacode/hassio-elife/issues",
+  "loggers": ["custom_components.elife"],
+  "requirements": [],
+  "version": "0.2.0"
 }
