@@ -164,7 +164,8 @@ class ELifeHeat(_ELifeClimate):
         data = self.device_data
         if data is None:
             return None
-        if data.get("status") == "off":
+        # Heating reports on/off in "control" ("on" / "off").
+        if data.get("control") == "off":
             return HVACMode.OFF
         return HVACMode.HEAT
 
@@ -179,25 +180,25 @@ class ELifeHeat(_ELifeClimate):
     async def async_set_temperature(self, **kwargs: Any) -> None:
         if kwargs.get(ATTR_HVAC_MODE) == HVACMode.OFF:
             await self.coordinator.client.control_heat(self._uid)
-            self._optimistic_set({"status": "off"})
+            self._optimistic_set({"control": "off"})
             return
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is None:
             return
         set_temp = str(int(temp))
         await self.coordinator.client.control_heat(self._uid, set_temp)
-        self._optimistic_set({"set_temp": set_temp, "status": "on"})
+        self._optimistic_set({"set_temp": set_temp, "control": "on"})
 
     @handle_errors
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         if hvac_mode == HVACMode.OFF:
             await self.coordinator.client.control_heat(self._uid)
-            self._optimistic_set({"status": "off"})
+            self._optimistic_set({"control": "off"})
         else:
             await self.coordinator.client.control_heat(
                 self._uid, self._target_or_default()
             )
-            self._optimistic_set({"status": "on"})
+            self._optimistic_set({"control": "on"})
 
     @handle_errors
     async def async_set_preset_mode(self, preset_mode: str) -> None:

@@ -36,7 +36,12 @@ STATUS: dict[str, dict] = {
     },
     "light": {"data": {"status": "off"}},
     "heat": {
-        "data": {"status": "on", "mode": "heat", "set_temp": "22", "current_temp": "21"}
+        "data": {
+            "control": "on",
+            "mode": "heat",
+            "set_temp": "22",
+            "current_temp": "21",
+        }
     },
     "vent": {"data": {"status": "off"}},
 }

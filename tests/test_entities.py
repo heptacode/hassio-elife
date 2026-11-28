@@ -85,3 +85,24 @@ async def test_clear_token_unknown_entry(hass: HomeAssistant, setup) -> None:
         await hass.services.async_call(
             DOMAIN, "clear_token", {"entry_id": "nope"}, blocking=True
         )
+
+
+async def test_heat_state_follows_control(hass: HomeAssistant, setup) -> None:
+    coordinator = setup.runtime_data
+    heat = coordinator.data["heat"][0]["data"]
+
+    heat["control"] = "off"
+    coordinator.async_set_updated_data(coordinator.data)
+    assert hass.states.get("climate.e_life_heat_0").state == "off"
+
+    heat["control"] = "on"
+    coordinator.async_set_updated_data(coordinator.data)
+    assert hass.states.get("climate.e_life_heat_0").state == "heat"
+
+    with patch(f"{CLIENT}.control_heat", AsyncMock()) as control:
+        await hass.services.async_call(
+            "climate", "turn_off", {"entity_id": "climate.e_life_heat_0"}, blocking=True
+        )
+    control.assert_awaited_once_with("he-a")
+    assert heat["control"] == "off"
+    assert hass.states.get("climate.e_life_heat_0").state == "off"
