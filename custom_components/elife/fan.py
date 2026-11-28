@@ -16,7 +16,8 @@ from homeassistant.util.percentage import (
 from .coordinator import ELifeConfigEntry, ELifeCoordinator
 from .entity import ELifeDeviceEntity, handle_errors
 
-PARALLEL_UPDATES = 1
+# Commands go straight to the API client; let group actions run in parallel.
+PARALLEL_UPDATES = 0
 
 PRESET_MODES = ["low", "middle", "high"]
 DEFAULT_PRESET = "high"

@@ -29,8 +29,10 @@ DEVICE_SCAN_INTERVAL: Final = timedelta(seconds=30)
 # Weather, energy, visitor log and EV chargers change slowly; poll them less
 # often to keep the load on the apartment server low.
 SLOW_SCAN_INTERVAL: Final = timedelta(minutes=10)
-UPDATE_TIMEOUT: Final = 60  # seconds, whole refresh cycle
-REQUEST_TIMEOUT: Final = 15  # seconds, single HTTP request
+UPDATE_TIMEOUT: Final = 90  # seconds, whole refresh cycle (includes retries)
+REQUEST_TIMEOUT: Final = 30  # seconds, single HTTP request
+# Wait before retrying a request that failed with a connection error.
+RETRY_DELAY: Final = 1.0  # seconds
 MAX_CONCURRENT_REQUESTS: Final = 4
 
 # ELIFE API

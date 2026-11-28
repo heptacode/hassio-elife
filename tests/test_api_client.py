@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, patch
 
+from aiohttp import ServerDisconnectedError
 from homeassistant.core import HomeAssistant
 import pytest
 
 from custom_components.elife.api_client import (
     ELifeAPIClient,
     ELifeAuthError,
+    ELifeConnectionError,
     is_auth_error_response,
 )
 
@@ -97,3 +99,87 @@ async def test_login_rejected_is_auth_error(hass: HomeAssistant) -> None:
 
     with patch.object(client, "_post", side_effect=post), pytest.raises(ELifeAuthError):
         await client.async_login()
+
+
+@pytest.fixture
+def no_retry_delay():
+    with patch("custom_components.elife.api_client.RETRY_DELAY", 0):
+        yield
+
+
+def _session_post(failures: dict[str, list[BaseException]]):
+    """Fake ClientSession.post: raise queued errors per path, else succeed."""
+
+    class _Resp:
+        def __init__(self, body: str) -> None:
+            self.status = 200
+            self._body = body
+
+        async def text(self) -> str:
+            return self._body
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    calls: list[str] = []
+
+    def post(url, **kwargs):
+        path = url.split("/", 3)[3]
+        calls.append(path)
+        if failures.get(path):
+            raise failures[path].pop(0)
+        body = (
+            '{"value": "csrf"}' if path == "common/nativeToken.ajax" else '{"data": {}}'
+        )
+        return _Resp(body)
+
+    return post, calls
+
+
+async def test_retries_once_on_disconnect(hass: HomeAssistant, no_retry_delay) -> None:
+    client = _client(hass)
+    client._token = "tok"
+    post, calls = _session_post(
+        {
+            "device/control.ajax": [ServerDisconnectedError()],
+            "common/nativeToken.ajax": [TimeoutError()],
+        }
+    )
+    client._session.post = post
+    assert await client.control_light("x", "on") == {"data": {}}
+    assert calls.count("device/control.ajax") == 2
+
+
+async def test_connection_error_after_retry(
+    hass: HomeAssistant, no_retry_delay
+) -> None:
+    client = _client(hass)
+    client._token = "tok"
+    post, _ = _session_post({"device/control.ajax": [TimeoutError(), TimeoutError()]})
+    client._session.post = post
+    with pytest.raises(
+        ELifeConnectionError, match=r"device/control\.ajax: TimeoutError$"
+    ):
+        await client.control_light("x", "on")
+
+
+async def test_commands_skip_polling_limit(hass: HomeAssistant) -> None:
+    """A user command must not wait for polling requests to free a slot."""
+    client = _client(hass)
+    client._token = "tok"
+    post, calls = _session_post({})
+    client._session.post = post
+    # Simulate a polling cycle holding every slot.
+    for _ in range(client._semaphore._value):
+        await client._semaphore.acquire()
+
+    async with asyncio.timeout(1):
+        assert await client.control_light("x", "on") == {"data": {}}
+    assert "device/control.ajax" in calls
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.1):
+            await client.get_light_status("x")

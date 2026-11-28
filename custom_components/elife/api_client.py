@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from typing import Any
@@ -23,6 +24,7 @@ from .const import (
     DEVICE_OS_VERSION,
     MAX_CONCURRENT_REQUESTS,
     REQUEST_TIMEOUT,
+    RETRY_DELAY,
     STORAGE_VERSION,
     USER_AGENT,
 )
@@ -40,6 +42,10 @@ class ELifeAuthError(ELifeError):
 
 class ELifeAPIError(ELifeError):
     """Raised for non-auth API errors (bad payload, HTTP or network errors)."""
+
+
+class ELifeConnectionError(ELifeAPIError):
+    """Raised when the server could not be reached (timeout, disconnect)."""
 
 
 def is_auth_error_response(status: int, raw: str) -> bool:
@@ -138,7 +144,10 @@ class ELifeAPIClient:
     async def _post(
         self, path: str, headers: dict[str, str], payload: dict | None = None
     ) -> tuple[int, str]:
-        """POST and return (status, body). Network errors become ELifeAPIError."""
+        """POST and return (status, body).
+
+        Network errors become ELifeConnectionError.
+        """
         try:
             async with self._session.post(
                 f"{BASE_URL}/{path}",
@@ -148,13 +157,27 @@ class ELifeAPIClient:
             ) as resp:
                 return resp.status, await resp.text()
         except (ClientError, TimeoutError) as err:
-            raise ELifeAPIError(f"Error communicating with {path}: {err}") from err
+            # Some errors (e.g. TimeoutError) have an empty message.
+            detail = f"{type(err).__name__}: {err}" if str(err) else type(err).__name__
+            raise ELifeConnectionError(
+                f"Error communicating with {path}: {detail}"
+            ) from err
 
     async def _get_csrf(self) -> str:
-        """Fetch a one-time CSRF token. Must be called before every request."""
-        status, raw = await self._post(
-            "common/nativeToken.ajax", {"User-Agent": CSRF_USER_AGENT}
-        )
+        """Fetch a one-time CSRF token. Must be called before every request.
+
+        Fetching a token has no side effects, so retry once on connection errors.
+        """
+        try:
+            status, raw = await self._post(
+                "common/nativeToken.ajax", {"User-Agent": CSRF_USER_AGENT}
+            )
+        except ELifeConnectionError as err:
+            _LOGGER.debug("Retrying CSRF request after: %s", err)
+            await asyncio.sleep(RETRY_DELAY)
+            status, raw = await self._post(
+                "common/nativeToken.ajax", {"User-Agent": CSRF_USER_AGENT}
+            )
         if status >= 400:
             raise ELifeAPIError(f"CSRF request failed with HTTP {status}")
         try:
@@ -219,37 +242,57 @@ class ELifeAPIClient:
     # Core request
     # ------------------------------------------------------------------
 
-    async def _request(self, path: str, payload: dict) -> dict:
-        """POST to BASE_URL/path with auth headers. Retries once on auth error."""
-        token = self._token or await self._ensure_token()
+    async def _request(
+        self, path: str, payload: dict, *, priority: bool = False
+    ) -> dict:
+        """POST to BASE_URL/path with auth headers.
 
-        for attempt in range(2):
-            async with self._semaphore:
-                # CSRF is a one-time token: fetch it fresh on every attempt.
-                csrf = await self._get_csrf()
-                status, raw = await self._post(
-                    path,
-                    {
-                        "User-Agent": USER_AGENT,
-                        "Origin": BASE_URL,
-                        "_csrf": csrf,
-                        "daelim_elife": token,
-                    },
-                    payload,
-                )
+        Retries once on an auth error (after re-login) and once on a connection
+        error such as a dropped keep-alive connection. Every command the API
+        exposes sets an absolute state, so sending it twice is harmless.
+
+        Polling requests share a concurrency limit. ``priority`` requests (user
+        commands) skip it so they never wait behind a polling cycle.
+        """
+        token = self._token or await self._ensure_token()
+        auth_retried = conn_retried = False
+
+        while True:
+            try:
+                async with contextlib.nullcontext() if priority else self._semaphore:
+                    # CSRF is a one-time token: fetch it fresh on every attempt.
+                    csrf = await self._get_csrf()
+                    status, raw = await self._post(
+                        path,
+                        {
+                            "User-Agent": USER_AGENT,
+                            "Origin": BASE_URL,
+                            "_csrf": csrf,
+                            "daelim_elife": token,
+                        },
+                        payload,
+                    )
+            except ELifeConnectionError as err:
+                if conn_retried:
+                    raise
+                conn_retried = True
+                _LOGGER.debug("Retrying %s after: %s", path, err)
+                await asyncio.sleep(RETRY_DELAY)
+                continue
 
             if is_auth_error_response(status, raw):
-                if attempt == 0:
-                    _LOGGER.debug(
-                        "Auth error on %s (%s), refreshing token",
-                        path,
-                        raw.strip()[:50] or status,
+                if auth_retried:
+                    raise ELifeAuthError(
+                        f"Authentication failed after retry: {raw.strip()[:200]}"
                     )
-                    token = await self._ensure_token(stale=token)
-                    continue
-                raise ELifeAuthError(
-                    f"Authentication failed after retry: {raw.strip()[:200]}"
+                auth_retried = True
+                _LOGGER.debug(
+                    "Auth error on %s (%s), refreshing token",
+                    path,
+                    raw.strip()[:50] or status,
                 )
+                token = await self._ensure_token(stale=token)
+                continue
 
             if status >= 400:
                 raise ELifeAPIError(f"{path} returned HTTP {status}")
@@ -261,8 +304,6 @@ class ELifeAPIClient:
             if not isinstance(result, dict):
                 raise ELifeAPIError(f"Unexpected response from {path}: {raw[:200]}")
             return result
-
-        raise ELifeAPIError("Request loop exited unexpectedly")  # pragma: no cover
 
     # ------------------------------------------------------------------
     # Status queries
@@ -293,6 +334,7 @@ class ELifeAPIClient:
         return await self._request(
             "device/control.ajax",
             {"type": device_type, "uid": uid, "operation": operation},
+            priority=True,
         )
 
     async def control_ac(self, uid: str, control: str, set_temp: str) -> dict:
@@ -335,6 +377,7 @@ class ELifeAPIClient:
                 },
                 "data": {"uid": uid, "operation": {"control": direction}},
             },
+            priority=True,
         )
 
     # ------------------------------------------------------------------
