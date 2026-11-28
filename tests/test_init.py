@@ -64,7 +64,7 @@ async def test_setup_creates_entities(hass: HomeAssistant, mock_api: AsyncMock) 
 async def test_unavailable_when_device_fails(
     hass: HomeAssistant, mock_api: AsyncMock
 ) -> None:
-    async def failing(self, path, payload):
+    async def failing(self, path, payload, **kwargs):
         if payload.get("uid") == "ac-b":
             raise RuntimeError("boom")
         return await fake_request(self, path, payload)

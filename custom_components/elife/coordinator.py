@@ -17,7 +17,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api_client import ELifeAPIClient, ELifeAuthError
+from .api_client import ELifeAPIClient, ELifeAuthError, ELifeError
 from .const import (
     COMMAND_GRACE,
     CONF_AC_UIDS,
@@ -31,6 +31,7 @@ from .const import (
     CONF_PASSWORD,
     CONF_USERNAME,
     CONF_VENT_UID,
+    CONFIRM_DELAY,
     DEFAULT_ELEVATOR_DIRECTION,
     DEVICE_SCAN_INTERVAL,
     DOMAIN,
@@ -127,6 +128,47 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else:
                 out.append(result)
         return out, failures
+
+    async def async_confirm_device(self, data_key: str, index: int | None) -> None:
+        """Re-read one device's status after a command and publish it.
+
+        The status request skips the polling queue. Auth errors propagate;
+        other failures keep the optimistic state until the next poll.
+        """
+        client = self.client
+        if data_key == "vent":
+            fetch = client.get_vent_status(self.vent_uid, priority=True)
+        else:
+            uids, getter = {
+                "ac": (self.ac_uids, client.get_ac_status),
+                "lights": (self.light_uids, client.get_light_status),
+                "heat": (self.heat_uids, client.get_heat_status),
+            }[data_key]
+            if index is None or index >= len(uids):
+                return
+            fetch = getter(uids[index], priority=True)
+
+        await asyncio.sleep(CONFIRM_DELAY)
+        try:
+            result = await fetch
+        except ELifeAuthError:
+            raise
+        except ELifeError as err:
+            _LOGGER.debug("Could not confirm %s %s: %s", data_key, index, err)
+            return
+
+        if self.data is None:
+            return
+        if index is None:
+            self.data[data_key] = result
+        else:
+            items = self.data.get(data_key)
+            if not isinstance(items, list) or index >= len(items):
+                return
+            items[index] = result
+        # Fresh data: don't let a poll that started earlier overwrite it.
+        self.async_mark_commanded(data_key, index)
+        self.async_set_updated_data(self.data)
 
     @callback
     def async_mark_commanded(self, data_key: str, index: int | None) -> None:

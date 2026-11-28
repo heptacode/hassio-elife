@@ -309,22 +309,26 @@ class ELifeAPIClient:
     # Status queries
     # ------------------------------------------------------------------
 
-    async def _get_status(self, device_type: str, uid: str) -> dict:
+    async def _get_status(
+        self, device_type: str, uid: str, *, priority: bool = False
+    ) -> dict:
         return await self._request(
-            "controls/device/status.ajax", {"type": device_type, "uid": uid}
+            "controls/device/status.ajax",
+            {"type": device_type, "uid": uid},
+            priority=priority,
         )
 
-    async def get_ac_status(self, uid: str) -> dict:
-        return await self._get_status("aircon", uid)
+    async def get_ac_status(self, uid: str, *, priority: bool = False) -> dict:
+        return await self._get_status("aircon", uid, priority=priority)
 
-    async def get_light_status(self, uid: str) -> dict:
-        return await self._get_status("light", uid)
+    async def get_light_status(self, uid: str, *, priority: bool = False) -> dict:
+        return await self._get_status("light", uid, priority=priority)
 
-    async def get_vent_status(self, uid: str) -> dict:
-        return await self._get_status("vent", uid)
+    async def get_vent_status(self, uid: str, *, priority: bool = False) -> dict:
+        return await self._get_status("vent", uid, priority=priority)
 
-    async def get_heat_status(self, uid: str) -> dict:
-        return await self._get_status("heat", uid)
+    async def get_heat_status(self, uid: str, *, priority: bool = False) -> dict:
+        return await self._get_status("heat", uid, priority=priority)
 
     # ------------------------------------------------------------------
     # Control commands
@@ -357,11 +361,12 @@ class ELifeAPIClient:
             operation["wind_speed"] = wind_speed
         return await self._control("vent", uid, operation)
 
-    async def control_heat(self, uid: str, set_temp: str | None = None) -> dict:
-        operation = (
-            {"set_temp": set_temp} if set_temp is not None else {"control": "off"}
-        )
-        return await self._control("heat", uid, operation)
+    async def control_heat(self, uid: str, control: str) -> dict:
+        """Turn floor heating "on" or "off"."""
+        return await self._control("heat", uid, {"control": control})
+
+    async def set_heat_temp(self, uid: str, set_temp: str) -> dict:
+        return await self._control("heat", uid, {"set_temp": set_temp})
 
     async def set_heat_mode(self, uid: str, mode: str) -> dict:
         return await self._control("heat", uid, {"mode": mode})

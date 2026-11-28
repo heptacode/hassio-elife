@@ -37,6 +37,9 @@ MAX_CONCURRENT_REQUESTS: Final = 4
 # A poll that started before (or shortly after) a command may return the
 # device's old state; keep the optimistic state for that device instead.
 COMMAND_GRACE: Final = 5.0  # seconds
+# After a command, re-read the device status after this delay so the entity
+# shows the state the server actually reports.
+CONFIRM_DELAY: Final = 1.0  # seconds
 
 # ELIFE API
 BASE_URL: Final = "https://smartelife.apt.co.kr"
