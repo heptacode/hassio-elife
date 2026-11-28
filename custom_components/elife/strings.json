@@ -1,0 +1,97 @@
+{
+  "config": {
+    "step": {
+      "reauth_confirm": {
+        "title": "Re-authenticate e-Life",
+        "description": "Your session has expired. Please re-enter your credentials. If you use configuration.yaml, update it as well or the old credentials will be restored on the next restart.",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "device_uuid": "Device UUID"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid username or password.",
+      "cannot_connect": "Unable to connect to the e-Life server.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "yaml_only": "This integration is configured via configuration.yaml.",
+      "already_configured": "This account is already configured.",
+      "invalid_auth": "Invalid username or password.",
+      "cannot_connect": "Unable to connect to the e-Life server.",
+      "unknown": "Unexpected error.",
+      "reauth_successful": "Re-authentication successful.",
+      "wrong_account": "The username must match the account being re-authenticated."
+    }
+  },
+  "entity": {
+    "button": {
+      "elevator": { "name": "Elevator call" }
+    },
+    "climate": {
+      "ac": { "name": "AC {room}" },
+      "heat": { "name": "Heat {room}" }
+    },
+    "fan": {
+      "vent": {
+        "name": "Vent",
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "low": "Low",
+              "middle": "Middle",
+              "high": "High"
+            }
+          }
+        }
+      }
+    },
+    "light": {
+      "light": { "name": "Light {room}" }
+    },
+    "sensor": {
+      "outdoor_temperature": { "name": "Outdoor temperature" },
+      "outdoor_pm10": { "name": "Outdoor PM10" },
+      "outdoor_pm25": { "name": "Outdoor PM2.5" },
+      "energy": { "name": "Energy" },
+      "last_visitor_time": { "name": "Last visitor time" },
+      "last_visitor_door": { "name": "Last visitor door" },
+      "last_visitor_type": {
+        "name": "Last visitor type",
+        "state": {
+          "call": "Call",
+          "security": "Security"
+        }
+      },
+      "ev_charger": {
+        "name": "EV charger",
+        "unit_of_measurement": "chargers"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "e-Life authentication failed. Please re-authenticate."
+    },
+    "command_failed": {
+      "message": "e-Life command failed: {error}"
+    },
+    "entry_not_found": {
+      "message": "No e-Life config entry with ID {entry_id}."
+    }
+  },
+  "services": {
+    "clear_token": {
+      "name": "Clear saved auth token",
+      "description": "Clears the persisted token and reloads e-Life config entries.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry ID",
+          "description": "If omitted, clears tokens for all e-Life entries."
+        }
+      }
+    }
+  }
+}

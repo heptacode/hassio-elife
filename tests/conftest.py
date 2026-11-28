@@ -1,0 +1,89 @@
+"""Shared fixtures for e-Life tests."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from custom_components.elife.const import (
+    CONF_AC_UIDS,
+    CONF_DEVICE_UUID,
+    CONF_ELEVATOR_UID,
+    CONF_HEAT_UIDS,
+    CONF_LIGHT_UIDS,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    CONF_VENT_UID,
+)
+
+YAML_CONFIG: dict[str, Any] = {
+    CONF_USERNAME: "user",
+    CONF_PASSWORD: "pass",
+    CONF_DEVICE_UUID: "uuid",
+    CONF_AC_UIDS: ["ac-a", "ac-b"],
+    CONF_LIGHT_UIDS: ["li-a"],
+    CONF_HEAT_UIDS: ["he-a"],
+    CONF_VENT_UID: "vent",
+    CONF_ELEVATOR_UID: "elev",
+}
+
+STATUS: dict[str, dict] = {
+    "aircon": {
+        "data": {"status": "on", "mode": "cool", "set_temp": "24", "current_temp": "27"}
+    },
+    "light": {"data": {"status": "off"}},
+    "heat": {
+        "data": {"status": "on", "mode": "heat", "set_temp": "22", "current_temp": "21"}
+    },
+    "vent": {"data": {"status": "off"}},
+}
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
+    """Enable custom integrations in all tests."""
+
+
+async def fake_request(self: Any, path: str, payload: dict) -> dict:
+    if path == "controls/device/status.ajax":
+        return {"data": dict(STATUS[payload["type"]]["data"])}
+    if path == "main/weatherInfo.ajax":
+        return {
+            "data": {
+                "weather": {"temp": "3.5"},
+                "air": {"pm10value": "40", "pm25value": "20"},
+            }
+        }
+    if payload.get("header", {}).get("type") == "visitor":
+        return {
+            "data": {
+                "list": [
+                    {
+                        "reg_num": "2026-11-28 10:00",
+                        "door_type": "front",
+                        "call_type": "1",
+                    }
+                ]
+            }
+        }
+    return {"data": {}}
+
+
+@pytest.fixture
+def mock_api() -> Generator[AsyncMock]:
+    """Patch the HTTP layer of the API client."""
+    with (
+        patch(
+            "custom_components.elife.api_client.ELifeAPIClient._request",
+            autospec=True,
+            side_effect=fake_request,
+        ) as request,
+        patch(
+            "custom_components.elife.api_client.ELifeAPIClient.async_login",
+            AsyncMock(),
+        ),
+    ):
+        yield request
