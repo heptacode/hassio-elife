@@ -18,6 +18,7 @@ from .const import (
     ATTR_ENTRY_ID,
     CONF_AC_UIDS,
     CONF_DEVICE_UUID,
+    CONF_DOOR_LOCK_UID,
     CONF_ELEVATOR_DIRECTION,
     CONF_ELEVATOR_UID,
     CONF_EV_ROOM_KEY,
@@ -40,6 +41,7 @@ from .coordinator import ELifeConfigEntry, ELifeCoordinator, as_list
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [
+    Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.CLIMATE,
     Platform.FAN,
@@ -59,6 +61,7 @@ CONFIG_SCHEMA = vol.Schema(
                 vol.Required(CONF_HEAT_UIDS): vol.All(cv.ensure_list, [cv.string]),
                 vol.Required(CONF_VENT_UID): cv.string,
                 vol.Required(CONF_ELEVATOR_UID): cv.string,
+                vol.Optional(CONF_DOOR_LOCK_UID, default=""): cv.string,
                 vol.Optional(
                     CONF_ELEVATOR_DIRECTION, default=DEFAULT_ELEVATOR_DIRECTION
                 ): vol.In(ELEVATOR_DIRECTIONS),

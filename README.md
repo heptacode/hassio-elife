@@ -14,6 +14,8 @@ It talks to the same cloud API as the e-Life app, so no extra hardware is needed
 | `light` | 조명 (방별) | 켜기/끄기 |
 | `fan` | 환기 | 켜기/끄기, 약/중/강 |
 | `button` | 엘리베이터 호출 | 방향은 설정으로 지정 |
+| `binary_sensor` | 도어락 | 잠김/열림. `door_lock_uid` 설정 시 |
+| `sensor` | 도어락 배터리 | `door_lock_uid` 설정 시 |
 | `sensor` | 외부 온도, 미세먼지, 초미세먼지 | |
 | `sensor` | 최근 방문 시각/출입문/유형 | |
 | `sensor` | 에너지 | 원본 데이터를 속성으로 제공 |
@@ -21,7 +23,7 @@ It talks to the same cloud API as the e-Life app, so no extra hardware is needed
 
 폴링 주기:
 
-- 기기 상태(에어컨, 조명, 난방, 환기): 30초
+- 기기 상태(에어컨, 조명, 난방, 환기, 도어락): 30초
 - 날씨, 에너지, 방문자, 충전기: 10분
 
 ## 설치
@@ -54,6 +56,7 @@ elife:
   vent_uid: "VENT_UID"
   elevator_uid: "ELEVATOR_UID"
   elevator_direction: down   # 선택, down(기본값) 또는 up
+  door_lock_uid: "DOOR_LOCK_UID"  # 선택, 도어락 상태/배터리
   ev_room_key: ""            # 선택, 전기차 충전기 조회용
   ev_user_key: ""            # 선택
 ```
@@ -73,6 +76,7 @@ elife_device_uuid: "디바이스 UUID"
 | `ac_uids`, `light_uids`, `heat_uids` | O | 방별 기기 UID 목록. 없으면 `[]` |
 | `vent_uid`, `elevator_uid` | O | 환기, 엘리베이터 UID |
 | `elevator_direction` | | 엘리베이터 호출 방향. 기본값 `down` |
+| `door_lock_uid` | | 도어락 UID. 있을 때만 도어락 센서 생성 |
 | `ev_room_key`, `ev_user_key` | | 둘 다 있을 때만 충전기 센서 생성 |
 
 YAML이 기준입니다. YAML을 고치고 재시작하면 기존 설정 항목에 그대로 반영됩니다.

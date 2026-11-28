@@ -11,6 +11,7 @@ import pytest
 from custom_components.elife.const import (
     CONF_AC_UIDS,
     CONF_DEVICE_UUID,
+    CONF_DOOR_LOCK_UID,
     CONF_ELEVATOR_UID,
     CONF_HEAT_UIDS,
     CONF_LIGHT_UIDS,
@@ -28,6 +29,7 @@ YAML_CONFIG: dict[str, Any] = {
     CONF_HEAT_UIDS: ["he-a"],
     CONF_VENT_UID: "vent",
     CONF_ELEVATOR_UID: "elev",
+    CONF_DOOR_LOCK_UID: "door",
 }
 
 INITIAL_STATUS: dict[str, dict] = {
@@ -35,6 +37,7 @@ INITIAL_STATUS: dict[str, dict] = {
     "light": {"status": "off"},
     "heat": {"control": "on", "mode": "heat", "set_temp": "22", "current_temp": "21"},
     "vent": {"status": "off"},
+    "smartdoor": {"type": "smartdoor", "status": "close", "battery": "30"},
 }
 
 # Fake server state, reset for every test. Commands sent through the API

@@ -330,6 +330,9 @@ class ELifeAPIClient:
     async def get_heat_status(self, uid: str, *, priority: bool = False) -> dict:
         return await self._get_status("heat", uid, priority=priority)
 
+    async def get_door_lock_status(self, uid: str) -> dict:
+        return await self._get_status("smartdoor", uid)
+
     # ------------------------------------------------------------------
     # Control commands
     # ------------------------------------------------------------------
