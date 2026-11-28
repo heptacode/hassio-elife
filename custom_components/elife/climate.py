@@ -19,7 +19,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import ELifeConfigEntry, ELifeCoordinator
 from .entity import ELifeDeviceEntity, handle_errors
 
-PARALLEL_UPDATES = 1
+# Commands go straight to the API client; let group actions run in parallel.
+PARALLEL_UPDATES = 0
 
 # e-Life API mode string <-> HA HVACMode
 _MODE_TO_HA: dict[str, HVACMode] = {
