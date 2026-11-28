@@ -59,6 +59,9 @@ async def test_setup_creates_entities(hass: HomeAssistant, mock_api: AsyncMock) 
     assert ac.attributes["current_temperature"] == 27
     assert hass.states.get("sensor.e_life_outdoor_temperature").state == "3.5"
     assert hass.states.get("sensor.e_life_last_visitor_type").state == "call"
+    # "close" = locked; the lock device class reports locked as "off".
+    assert hass.states.get("binary_sensor.e_life_door_lock").state == "off"
+    assert hass.states.get("sensor.e_life_door_lock_battery").state == "30.0"
 
 
 async def test_unavailable_when_device_fails(
@@ -117,3 +120,16 @@ async def test_migrate_v1(hass: HomeAssistant, mock_api: AsyncMock) -> None:
         == f"{entry.entry_id}_outdoor_temp"
     )
     assert hass.states.get("climate.my_ac").state == "cool"
+
+
+async def test_door_lock_optional(hass: HomeAssistant, mock_api: AsyncMock) -> None:
+    data = {k: v for k, v in YAML_CONFIG.items() if k != "door_lock_uid"}
+    entry = _entry(data=data)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.e_life_door_lock") is None
+    assert hass.states.get("sensor.e_life_door_lock_battery") is None
+    assert not any(
+        c.args[2].get("type") == "smartdoor" for c in mock_api.call_args_list
+    )

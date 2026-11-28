@@ -27,12 +27,23 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "door_lock": {
+        "name": "도어락"
+      }
+    },
     "button": {
-      "elevator": { "name": "엘리베이터 호출" }
+      "elevator": {
+        "name": "엘리베이터 호출"
+      }
     },
     "climate": {
-      "ac": { "name": "에어컨 {room}" },
-      "heat": { "name": "난방 {room}" }
+      "ac": {
+        "name": "에어컨 {room}"
+      },
+      "heat": {
+        "name": "난방 {room}"
+      }
     },
     "fan": {
       "vent": {
@@ -49,15 +60,29 @@
       }
     },
     "light": {
-      "light": { "name": "조명 {room}" }
+      "light": {
+        "name": "조명 {room}"
+      }
     },
     "sensor": {
-      "outdoor_temperature": { "name": "외부 온도" },
-      "outdoor_pm10": { "name": "외부 미세먼지" },
-      "outdoor_pm25": { "name": "외부 초미세먼지" },
-      "energy": { "name": "에너지" },
-      "last_visitor_time": { "name": "최근 방문 시각" },
-      "last_visitor_door": { "name": "최근 방문 출입문" },
+      "outdoor_temperature": {
+        "name": "외부 온도"
+      },
+      "outdoor_pm10": {
+        "name": "외부 미세먼지"
+      },
+      "outdoor_pm25": {
+        "name": "외부 초미세먼지"
+      },
+      "energy": {
+        "name": "에너지"
+      },
+      "last_visitor_time": {
+        "name": "최근 방문 시각"
+      },
+      "last_visitor_door": {
+        "name": "최근 방문 출입문"
+      },
       "last_visitor_type": {
         "name": "최근 방문 유형",
         "state": {
@@ -68,6 +93,9 @@
       "ev_charger": {
         "name": "전기차 충전기",
         "unit_of_measurement": "대"
+      },
+      "door_lock_battery": {
+        "name": "도어락 배터리"
       }
     }
   },

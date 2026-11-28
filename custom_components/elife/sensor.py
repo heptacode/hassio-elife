@@ -15,6 +15,8 @@ from homeassistant.components.sensor import (
 from homeassistant.const import (
     CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
     MATCH_ALL,
+    PERCENTAGE,
+    EntityCategory,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
@@ -130,6 +132,17 @@ SENSORS: tuple[ELifeSensorDescription, ...] = (
     ),
 )
 
+DOOR_LOCK_BATTERY_SENSOR = ELifeSensorDescription(
+    key="door_lock_battery",
+    translation_key="door_lock_battery",
+    data_key="door_lock",
+    device_class=SensorDeviceClass.BATTERY,
+    native_unit_of_measurement=PERCENTAGE,
+    state_class=SensorStateClass.MEASUREMENT,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    value_fn=lambda d: _to_float(_dig(d, "data", "battery")),
+)
+
 CHARGER_SENSOR = ELifeSensorDescription(
     key="ev_charger",
     translation_key="ev_charger",
@@ -147,6 +160,8 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     descriptions = list(SENSORS)
+    if coordinator.door_lock_uid:
+        descriptions.append(DOOR_LOCK_BATTERY_SENSOR)
     if coordinator.has_charger:
         descriptions.append(CHARGER_SENSOR)
     async_add_entities(

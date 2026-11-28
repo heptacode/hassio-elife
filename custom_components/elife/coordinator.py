@@ -22,6 +22,7 @@ from .const import (
     COMMAND_GRACE,
     CONF_AC_UIDS,
     CONF_DEVICE_UUID,
+    CONF_DOOR_LOCK_UID,
     CONF_ELEVATOR_DIRECTION,
     CONF_ELEVATOR_UID,
     CONF_EV_ROOM_KEY,
@@ -44,6 +45,8 @@ _LOGGER = logging.getLogger(__name__)
 
 type ELifeConfigEntry = ConfigEntry[ELifeCoordinator]
 
+# Device groups holding one device; stored as a dict instead of a list.
+SINGLE_DEVICE_KEYS = ("vent", "door_lock")
 SLOW_KEYS = ("climate_outdoor", "energy", "visitor", "charger")
 
 
@@ -74,6 +77,7 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.light_uids = as_list(data[CONF_LIGHT_UIDS])
         self.heat_uids = as_list(data[CONF_HEAT_UIDS])
         self.vent_uid: str = data[CONF_VENT_UID]
+        self.door_lock_uid: str = data.get(CONF_DOOR_LOCK_UID, "")
         self.elevator_uid: str = data[CONF_ELEVATOR_UID]
         self.elevator_direction: str = data.get(
             CONF_ELEVATOR_DIRECTION, DEFAULT_ELEVATOR_DIRECTION
@@ -201,8 +205,8 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ):
                 new[index] = old[index]
 
-    async def _fetch_all(self) -> dict[str, Any]:
-        started = time.monotonic()
+    def _device_groups(self) -> list[tuple[str, list[str], list[Awaitable[dict]]]]:
+        """Status requests for every configured device, grouped by data key."""
         client = self.client
         groups: list[tuple[str, list[str], list[Awaitable[dict]]]] = [
             ("ac", self.ac_uids, [client.get_ac_status(u) for u in self.ac_uids]),
@@ -218,6 +222,20 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
             ("vent", [self.vent_uid], [client.get_vent_status(self.vent_uid)]),
         ]
+        if self.door_lock_uid:
+            groups.append(
+                (
+                    "door_lock",
+                    [self.door_lock_uid],
+                    [client.get_door_lock_status(self.door_lock_uid)],
+                )
+            )
+        return groups
+
+    async def _fetch_all(self) -> dict[str, Any]:
+        started = time.monotonic()
+        client = self.client
+        groups = self._device_groups()
 
         now = dt_util.utcnow()
         fetch_slow = (
@@ -251,10 +269,9 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for (label, keys, _), (results, failed) in zip(
             groups, device_results, strict=True
         ):
-            data[label] = results
+            data[label] = results[0] if label in SINGLE_DEVICE_KEYS else results
             total += len(keys)
             failures += failed
-        data["vent"] = data["vent"][0]
 
         if fetch_slow:
             previous = self.data or {}

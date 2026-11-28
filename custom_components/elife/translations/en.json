@@ -27,12 +27,23 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "door_lock": {
+        "name": "Door lock"
+      }
+    },
     "button": {
-      "elevator": { "name": "Elevator call" }
+      "elevator": {
+        "name": "Elevator call"
+      }
     },
     "climate": {
-      "ac": { "name": "AC {room}" },
-      "heat": { "name": "Heat {room}" }
+      "ac": {
+        "name": "AC {room}"
+      },
+      "heat": {
+        "name": "Heat {room}"
+      }
     },
     "fan": {
       "vent": {
@@ -49,15 +60,29 @@
       }
     },
     "light": {
-      "light": { "name": "Light {room}" }
+      "light": {
+        "name": "Light {room}"
+      }
     },
     "sensor": {
-      "outdoor_temperature": { "name": "Outdoor temperature" },
-      "outdoor_pm10": { "name": "Outdoor PM10" },
-      "outdoor_pm25": { "name": "Outdoor PM2.5" },
-      "energy": { "name": "Energy" },
-      "last_visitor_time": { "name": "Last visitor time" },
-      "last_visitor_door": { "name": "Last visitor door" },
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "outdoor_pm10": {
+        "name": "Outdoor PM10"
+      },
+      "outdoor_pm25": {
+        "name": "Outdoor PM2.5"
+      },
+      "energy": {
+        "name": "Energy"
+      },
+      "last_visitor_time": {
+        "name": "Last visitor time"
+      },
+      "last_visitor_door": {
+        "name": "Last visitor door"
+      },
       "last_visitor_type": {
         "name": "Last visitor type",
         "state": {
@@ -68,6 +93,9 @@
       "ev_charger": {
         "name": "EV charger",
         "unit_of_measurement": "chargers"
+      },
+      "door_lock_battery": {
+        "name": "Door lock battery"
       }
     }
   },
