@@ -164,7 +164,8 @@ class ELifeHeat(_ELifeClimate):
         data = self.device_data
         if data is None:
             return None
-        if data.get("status") == "off":
+        # Heating reports on/off in "control" ("on" / "off").
+        if data.get("control") == "off":
             return HVACMode.OFF
         return HVACMode.HEAT
 
@@ -177,27 +178,27 @@ class ELifeHeat(_ELifeClimate):
 
     @handle_errors
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        if kwargs.get(ATTR_HVAC_MODE) == HVACMode.OFF:
-            await self.coordinator.client.control_heat(self._uid)
-            self._optimistic_set({"status": "off"})
-            return
+        hvac_mode: HVACMode | None = kwargs.get(ATTR_HVAC_MODE)
+        if hvac_mode is not None:
+            await self._set_hvac_mode(hvac_mode)
+            if hvac_mode == HVACMode.OFF:
+                return
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is None:
             return
         set_temp = str(int(temp))
-        await self.coordinator.client.control_heat(self._uid, set_temp)
-        self._optimistic_set({"set_temp": set_temp, "status": "on"})
+        await self.coordinator.client.set_heat_temp(self._uid, set_temp)
+        self._optimistic_set({"set_temp": set_temp})
 
     @handle_errors
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        if hvac_mode == HVACMode.OFF:
-            await self.coordinator.client.control_heat(self._uid)
-            self._optimistic_set({"status": "off"})
-        else:
-            await self.coordinator.client.control_heat(
-                self._uid, self._target_or_default()
-            )
-            self._optimistic_set({"status": "on"})
+        await self._set_hvac_mode(hvac_mode)
+
+    async def _set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        # Heating only turns on with an explicit {"control": "on"}.
+        control = "off" if hvac_mode == HVACMode.OFF else "on"
+        await self.coordinator.client.control_heat(self._uid, control)
+        self._optimistic_set({"control": control})
 
     @handle_errors
     async def async_set_preset_mode(self, preset_mode: str) -> None:

@@ -31,6 +31,9 @@ class ELifeEntity(CoordinatorEntity[ELifeCoordinator]):
             model=MODEL,
         )
 
+    async def _async_after_command(self) -> None:
+        """Hook run after a successful command."""
+
 
 class ELifeDeviceEntity(ELifeEntity):
     """Entity backed by one item of a per-device list in coordinator data.
@@ -70,6 +73,10 @@ class ELifeDeviceEntity(ELifeEntity):
     def available(self) -> bool:
         return super().available and self.device_data is not None
 
+    async def _async_after_command(self) -> None:
+        """Re-read the device so the entity reflects the real state."""
+        await self.coordinator.async_confirm_device(self._data_key, self._index)
+
     def _optimistic_set(self, fields: dict[str, Any]) -> None:
         """Update coordinator data in place and notify listeners immediately."""
         raw = self._raw()
@@ -79,6 +86,7 @@ class ELifeDeviceEntity(ELifeEntity):
         if not isinstance(data, dict):
             data = raw["data"] = {}
         data.update(fields)
+        self.coordinator.async_mark_commanded(self._data_key, self._index)
         self.coordinator.async_set_updated_data(self.coordinator.data)
 
     def _float(self, field: str) -> float | None:
@@ -94,15 +102,16 @@ class ELifeDeviceEntity(ELifeEntity):
 def handle_errors[E: ELifeEntity, **P](
     func: Callable[Concatenate[E, P], Awaitable[Any]],
 ) -> Callable[Concatenate[E, P], Coroutine[Any, Any, None]]:
-    """Turn API errors in entity actions into HomeAssistantError.
+    """Run an entity action, then re-read the device state.
 
-    Auth errors also start the reauth flow.
+    API errors become HomeAssistantError; auth errors also start reauth.
     """
 
     @wraps(func)
     async def wrapper(self: E, *args: P.args, **kwargs: P.kwargs) -> None:
         try:
             await func(self, *args, **kwargs)
+            await self._async_after_command()
         except ELifeAuthError as err:
             self.coordinator.config_entry.async_start_reauth(self.hass)
             raise HomeAssistantError(

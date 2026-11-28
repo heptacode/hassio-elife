@@ -7,17 +7,19 @@ from collections.abc import Awaitable
 from datetime import datetime
 import json
 import logging
+import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api_client import ELifeAPIClient, ELifeAuthError
+from .api_client import ELifeAPIClient, ELifeAuthError, ELifeError
 from .const import (
+    COMMAND_GRACE,
     CONF_AC_UIDS,
     CONF_DEVICE_UUID,
     CONF_ELEVATOR_DIRECTION,
@@ -29,6 +31,7 @@ from .const import (
     CONF_PASSWORD,
     CONF_USERNAME,
     CONF_VENT_UID,
+    CONFIRM_DELAY,
     DEFAULT_ELEVATOR_DIRECTION,
     DEVICE_SCAN_INTERVAL,
     DOMAIN,
@@ -79,6 +82,8 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.ev_user_key: str = data.get(CONF_EV_USER_KEY, "")
         self._slow_fetched_at: datetime | None = None
         self._last_failures = 0
+        # (data key, list index or None) -> monotonic time of the last command
+        self._commanded: dict[tuple[str, int | None], float] = {}
 
         self.client = ELifeAPIClient(
             hass=hass,
@@ -124,7 +129,80 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 out.append(result)
         return out, failures
 
+    async def async_confirm_device(self, data_key: str, index: int | None) -> None:
+        """Re-read one device's status after a command and publish it.
+
+        The status request skips the polling queue. Auth errors propagate;
+        other failures keep the optimistic state until the next poll.
+        """
+        client = self.client
+        if data_key == "vent":
+            fetch = client.get_vent_status(self.vent_uid, priority=True)
+        else:
+            uids, getter = {
+                "ac": (self.ac_uids, client.get_ac_status),
+                "lights": (self.light_uids, client.get_light_status),
+                "heat": (self.heat_uids, client.get_heat_status),
+            }[data_key]
+            if index is None or index >= len(uids):
+                return
+            fetch = getter(uids[index], priority=True)
+
+        await asyncio.sleep(CONFIRM_DELAY)
+        try:
+            result = await fetch
+        except ELifeAuthError:
+            raise
+        except ELifeError as err:
+            _LOGGER.debug("Could not confirm %s %s: %s", data_key, index, err)
+            return
+
+        if self.data is None:
+            return
+        if index is None:
+            self.data[data_key] = result
+        else:
+            items = self.data.get(data_key)
+            if not isinstance(items, list) or index >= len(items):
+                return
+            items[index] = result
+        # Fresh data: don't let a poll that started earlier overwrite it.
+        self.async_mark_commanded(data_key, index)
+        self.async_set_updated_data(self.data)
+
+    @callback
+    def async_mark_commanded(self, data_key: str, index: int | None) -> None:
+        """Record that a device was just commanded (see _keep_optimistic)."""
+        self._commanded[(data_key, index)] = time.monotonic()
+
+    def _keep_optimistic(self, data: dict[str, Any], started: float) -> None:
+        """Don't let a stale poll revert a device that was just commanded.
+
+        A poll that started before a command (or within COMMAND_GRACE after
+        it, while the device may still be applying it) can return the old
+        state. For those devices keep the current, optimistic value; the
+        next poll picks up the real state.
+        """
+        previous = self.data or {}
+        for (key, index), commanded_at in list(self._commanded.items()):
+            if commanded_at < started - COMMAND_GRACE:
+                del self._commanded[(key, index)]
+                continue
+            old = previous.get(key)
+            if index is None:
+                data[key] = old
+                continue
+            new = data.get(key)
+            if (
+                isinstance(old, list)
+                and isinstance(new, list)
+                and index < len(old)
+                and index < len(new)
+            ):
+                new[index] = old[index]
+
     async def _fetch_all(self) -> dict[str, Any]:
+        started = time.monotonic()
         client = self.client
         groups: list[tuple[str, list[str], list[Awaitable[dict]]]] = [
             ("ac", self.ac_uids, [client.get_ac_status(u) for u in self.ac_uids]),
@@ -204,4 +282,5 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else:
                 _LOGGER.info("All e-Life requests succeeded again")
             self._last_failures = failures
+        self._keep_optimistic(data, started)
         return data

@@ -30,16 +30,16 @@ YAML_CONFIG: dict[str, Any] = {
     CONF_ELEVATOR_UID: "elev",
 }
 
-STATUS: dict[str, dict] = {
-    "aircon": {
-        "data": {"status": "on", "mode": "cool", "set_temp": "24", "current_temp": "27"}
-    },
-    "light": {"data": {"status": "off"}},
-    "heat": {
-        "data": {"status": "on", "mode": "heat", "set_temp": "22", "current_temp": "21"}
-    },
-    "vent": {"data": {"status": "off"}},
+INITIAL_STATUS: dict[str, dict] = {
+    "aircon": {"status": "on", "mode": "cool", "set_temp": "24", "current_temp": "27"},
+    "light": {"status": "off"},
+    "heat": {"control": "on", "mode": "heat", "set_temp": "22", "current_temp": "21"},
+    "vent": {"status": "off"},
 }
+
+# Fake server state, reset for every test. Commands sent through the API
+# client update it, so post-command status reads see the new state.
+SERVER: dict[str, dict] = {}
 
 
 @pytest.fixture(autouse=True)
@@ -47,9 +47,24 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Enable custom integrations in all tests."""
 
 
-async def fake_request(self: Any, path: str, payload: dict) -> dict:
+@pytest.fixture(autouse=True)
+def reset_server() -> Generator[None]:
+    SERVER.clear()
+    SERVER.update({k: dict(v) for k, v in INITIAL_STATUS.items()})
+    with patch("custom_components.elife.coordinator.CONFIRM_DELAY", 0):
+        yield
+
+
+async def fake_request(self: Any, path: str, payload: dict, **kwargs: Any) -> dict:
     if path == "controls/device/status.ajax":
-        return {"data": dict(STATUS[payload["type"]]["data"])}
+        return {"data": dict(SERVER[payload["type"]])}
+    if path == "device/control.ajax":
+        state = SERVER[payload["type"]]
+        for key, value in payload["operation"].items():
+            # Heating reports on/off in "control", other devices in "status".
+            is_status = key == "control" and payload["type"] != "heat"
+            state["status" if is_status else key] = value
+        return {"result": "ok"}
     if path == "main/weatherInfo.ajax":
         return {
             "data": {
@@ -70,6 +85,15 @@ async def fake_request(self: Any, path: str, payload: dict) -> dict:
             }
         }
     return {"data": {}}
+
+
+def sent_operations(mock: AsyncMock, device_type: str) -> list[dict]:
+    """Operations sent to device/control.ajax for one device type."""
+    return [
+        c.args[2]["operation"]
+        for c in mock.call_args_list
+        if c.args[1] == "device/control.ajax" and c.args[2]["type"] == device_type
+    ]
 
 
 @pytest.fixture
