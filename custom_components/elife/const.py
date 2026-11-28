@@ -34,6 +34,9 @@ REQUEST_TIMEOUT: Final = 30  # seconds, single HTTP request
 # Wait before retrying a request that failed with a connection error.
 RETRY_DELAY: Final = 1.0  # seconds
 MAX_CONCURRENT_REQUESTS: Final = 4
+# A poll that started before (or shortly after) a command may return the
+# device's old state; keep the optimistic state for that device instead.
+COMMAND_GRACE: Final = 5.0  # seconds
 
 # ELIFE API
 BASE_URL: Final = "https://smartelife.apt.co.kr"

@@ -79,6 +79,7 @@ class ELifeDeviceEntity(ELifeEntity):
         if not isinstance(data, dict):
             data = raw["data"] = {}
         data.update(fields)
+        self.coordinator.async_mark_commanded(self._data_key, self._index)
         self.coordinator.async_set_updated_data(self.coordinator.data)
 
     def _float(self, field: str) -> float | None:
