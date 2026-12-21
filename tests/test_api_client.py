@@ -11,8 +11,10 @@ import pytest
 
 from custom_components.elife.api_client import (
     ELifeAPIClient,
+    ELifeAPIError,
     ELifeAuthError,
     ELifeConnectionError,
+    check_command_result,
     is_auth_error_response,
 )
 
@@ -183,3 +185,26 @@ async def test_commands_skip_polling_limit(hass: HomeAssistant) -> None:
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(0.1):
             await client.get_light_status("x")
+
+
+@pytest.mark.parametrize("result", ["fail", "ERROR", "false"])
+def test_check_command_result_raises_on_failure(result: str) -> None:
+    with pytest.raises(ELifeAPIError):
+        check_command_result("device/control.ajax", {"result": result})
+
+
+def test_check_command_result_logs_unknown(caplog: pytest.LogCaptureFixture) -> None:
+    check_command_result("device/control.ajax", {"result": "ok"})
+    assert "Unexpected response" not in caplog.text
+    check_command_result("device/control.ajax", {"msg": "기기 응답 없음"})
+    assert "Unexpected response" in caplog.text
+    assert "기기 응답 없음" in caplog.text
+
+
+async def test_control_rejected_raises(hass: HomeAssistant) -> None:
+    client = _client(hass)
+    with (
+        patch.object(client, "_request", AsyncMock(return_value={"result": "fail"})),
+        pytest.raises(ELifeAPIError),
+    ):
+        await client.control_light("uid", "off")

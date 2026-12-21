@@ -67,6 +67,9 @@ CSRF_USER_AGENT: Final = (
 AUTH_ERROR_MARKERS: Final = frozenset(
     {"accountError2", "requireLoginForAjax", "unauthorized", "401"}
 )
+# Values of "result" in command responses (compared lowercase).
+COMMAND_SUCCESS_RESULTS: Final = frozenset({"ok", "success", "true", "0", "200"})
+COMMAND_FAILURE_RESULTS: Final = frozenset({"fail", "failure", "error", "false", "n"})
 
 # HA storage
 STORAGE_VERSION: Final = 1
