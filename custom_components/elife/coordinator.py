@@ -86,6 +86,8 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.ev_user_key: str = data.get(CONF_EV_USER_KEY, "")
         self._slow_fetched_at: datetime | None = None
         self._last_failures = 0
+        # Monitoring key -> last unusable response that was logged.
+        self._bad_slow: dict[str, str] = {}
         # (data key, list index or None) -> monotonic time of the last command
         self._commanded: dict[tuple[str, int | None], float] = {}
 
@@ -232,6 +234,30 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         return groups
 
+    def _check_slow(
+        self, keys: list[str], results: list[dict | None]
+    ) -> tuple[list[dict | None], int]:
+        """Treat monitoring responses without a "data" object as failures.
+
+        Such a response is usually an error the server reports with HTTP 200.
+        Its body is logged once (until it changes) to show what went wrong.
+        """
+        out: list[dict | None] = []
+        invalid = 0
+        for key, result in zip(keys, results, strict=True):
+            if result is None or isinstance(result.get("data"), dict):
+                if result is not None and self._bad_slow.pop(key, None):
+                    _LOGGER.info("e-Life %s data is available again", key)
+                out.append(result)
+                continue
+            invalid += 1
+            out.append(None)
+            body = json.dumps(result, ensure_ascii=False)[:500]
+            if self._bad_slow.get(key) != body:
+                self._bad_slow[key] = body
+                _LOGGER.warning("e-Life %s response has no data: %s", key, body)
+        return out, invalid
+
     async def _fetch_all(self) -> dict[str, Any]:
         started = time.monotonic()
         client = self.client
@@ -274,6 +300,8 @@ class ELifeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             failures += failed
 
         if fetch_slow:
+            slow_results, invalid = self._check_slow(slow_keys, slow_results)
+            slow_failures += invalid
             previous = self.data or {}
             for key, result in zip(slow_keys, slow_results, strict=True):
                 # Slow data is informational; keep the last good value.

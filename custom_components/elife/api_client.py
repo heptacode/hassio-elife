@@ -17,6 +17,8 @@ from .const import (
     APP_VERSION,
     AUTH_ERROR_MARKERS,
     BASE_URL,
+    COMMAND_FAILURE_RESULTS,
+    COMMAND_SUCCESS_RESULTS,
     CSRF_USER_AGENT,
     DEVICE_MAKE,
     DEVICE_MODEL,
@@ -81,6 +83,34 @@ def is_auth_error_response(status: int, raw: str) -> bool:
     return any(
         str(marker) in AUTH_ERROR_MARKERS for marker in markers if marker is not None
     )
+
+
+def check_command_result(path: str, result: dict) -> None:
+    """Raise if a command response reports failure.
+
+    The success format is not documented. Explicit failure values raise;
+    anything else that is not a known success value is logged with the raw
+    response so it can be investigated.
+    """
+    marker = result.get("result")
+    value = str(marker).strip().lower() if marker is not None else None
+    if value in COMMAND_FAILURE_RESULTS:
+        raise ELifeAPIError(f"{path} rejected the command: {_short(result)}")
+    if value not in COMMAND_SUCCESS_RESULTS:
+        _LOGGER.warning(
+            "Unexpected response to %s, the command may not have been applied: %s",
+            path,
+            _short(result),
+        )
+
+
+def _short(value: Any, limit: int = 500) -> str:
+    """Compact JSON for log and error messages."""
+    try:
+        text = json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        text = repr(value)
+    return text[:limit]
 
 
 class ELifeAPIClient:
@@ -303,6 +333,7 @@ class ELifeAPIClient:
                 raise ELifeAPIError(f"Invalid JSON from {path}: {raw[:200]}") from err
             if not isinstance(result, dict):
                 raise ELifeAPIError(f"Unexpected response from {path}: {raw[:200]}")
+            _LOGGER.debug("%s %s -> %s", path, payload, raw[:1000])
             return result
 
     # ------------------------------------------------------------------
@@ -338,11 +369,13 @@ class ELifeAPIClient:
     # ------------------------------------------------------------------
 
     async def _control(self, device_type: str, uid: str, operation: dict) -> dict:
-        return await self._request(
+        result = await self._request(
             "device/control.ajax",
             {"type": device_type, "uid": uid, "operation": operation},
             priority=True,
         )
+        check_command_result("device/control.ajax", result)
+        return result
 
     async def control_ac(self, uid: str, control: str, set_temp: str) -> dict:
         return await self._control(
@@ -375,7 +408,7 @@ class ELifeAPIClient:
         return await self._control("heat", uid, {"mode": mode})
 
     async def call_elevator(self, uid: str, direction: str = "down") -> dict:
-        return await self._request(
+        result = await self._request(
             "common/data.ajax",
             {
                 "header": {
@@ -387,6 +420,8 @@ class ELifeAPIClient:
             },
             priority=True,
         )
+        check_command_result("elevator call", result)
+        return result
 
     # ------------------------------------------------------------------
     # Monitoring

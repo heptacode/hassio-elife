@@ -133,3 +133,22 @@ async def test_door_lock_optional(hass: HomeAssistant, mock_api: AsyncMock) -> N
     assert not any(
         c.args[2].get("type") == "smartdoor" for c in mock_api.call_args_list
     )
+
+
+async def test_monitoring_without_data_is_logged(
+    hass: HomeAssistant, mock_api: AsyncMock, caplog
+) -> None:
+    async def weather_error(self, path, payload, **kwargs):
+        if path == "main/weatherInfo.ajax":
+            return {"result": "fail", "message": "점검 중"}
+        return await fake_request(self, path, payload)
+
+    mock_api.side_effect = weather_error
+    entry = _entry()
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.e_life_outdoor_temperature").state == "unavailable"
+    assert hass.states.get("sensor.e_life_last_visitor_type").state == "call"
+    assert "climate_outdoor response has no data" in caplog.text
+    assert "점검 중" in caplog.text
