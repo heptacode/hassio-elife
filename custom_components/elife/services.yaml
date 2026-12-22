@@ -5,3 +5,21 @@ clear_token:
       selector:
         config_entry:
           integration: elife
+
+register_visitor_car:
+  fields:
+    car_number:
+      required: true
+      example: "12가3456"
+      selector:
+        text:
+    visit_date:
+      required: false
+      example: "2026-12-24"
+      selector:
+        date:
+    entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: elife

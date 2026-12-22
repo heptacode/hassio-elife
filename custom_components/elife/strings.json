@@ -108,6 +108,21 @@
     },
     "entry_not_found": {
       "message": "No e-Life config entry with ID {entry_id}."
+    },
+    "entry_not_loaded": {
+      "message": "No loaded e-Life config entry was found."
+    },
+    "entry_id_required": {
+      "message": "There are several e-Life config entries. Specify entry_id."
+    },
+    "visitor_car_keys_missing": {
+      "message": "Set ev_room_key and ev_user_key in the e-Life configuration to register visitor cars."
+    },
+    "visit_date_in_past": {
+      "message": "The visit date {visit_date} is in the past."
+    },
+    "visitor_car_unconfirmed": {
+      "message": "Could not confirm the visitor car registration. Check the e-Life app before trying again: {error}"
     }
   },
   "services": {
@@ -118,6 +133,24 @@
         "entry_id": {
           "name": "Config entry ID",
           "description": "If omitted, clears tokens for all e-Life entries."
+        }
+      }
+    },
+    "register_visitor_car": {
+      "name": "Register visitor car",
+      "description": "Registers a visitor car for one day.",
+      "fields": {
+        "car_number": {
+          "name": "Car number",
+          "description": "License plate of the visiting car. Spaces are ignored."
+        },
+        "visit_date": {
+          "name": "Visit date",
+          "description": "Date of the visit. If omitted, today."
+        },
+        "entry_id": {
+          "name": "Config entry ID",
+          "description": "Only needed if there are several e-Life entries."
         }
       }
     }

@@ -4,18 +4,30 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Any
+import unicodedata
 
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
+from .api_client import ELifeAuthError, ELifeCommandRejectedError, ELifeError
 from .const import (
+    ATTR_CAR_NUMBER,
     ATTR_ENTRY_ID,
+    ATTR_VISIT_DATE,
     CONF_AC_UIDS,
     CONF_DEVICE_UUID,
     CONF_DOOR_LOCK_UID,
@@ -33,6 +45,7 @@ from .const import (
     ELEVATOR_DIRECTIONS,
     LEGACY_STORAGE_KEY,
     SERVICE_CLEAR_TOKEN,
+    SERVICE_REGISTER_VISITOR_CAR,
     STORAGE_VERSION,
     storage_key,
 )
@@ -75,6 +88,94 @@ CONFIG_SCHEMA = vol.Schema(
 
 CLEAR_TOKEN_SCHEMA = vol.Schema({vol.Optional(ATTR_ENTRY_ID): cv.string})
 
+# e.g. "12가3456", "123가4567" or the older "서울12가3456".
+_CAR_NUMBER = re.compile(r"[가-힣]{0,3}[0-9]{1,3}[가-힣][0-9]{4}")
+
+
+def _car_number(value: Any) -> str:
+    """Validate a Korean license plate and strip whitespace."""
+    # Apple devices may send Hangul as separate jamo (NFD).
+    number = "".join(unicodedata.normalize("NFC", cv.string(value)).split())
+    if not _CAR_NUMBER.fullmatch(number):
+        raise vol.Invalid(f"Invalid car number: {value}")
+    return number
+
+
+REGISTER_VISITOR_CAR_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CAR_NUMBER): _car_number,
+        vol.Optional(ATTR_VISIT_DATE): cv.date,
+        vol.Optional(ATTR_ENTRY_ID): cv.string,
+    }
+)
+
+
+def _get_loaded_entry(hass: HomeAssistant, entry_id: str | None) -> ELifeConfigEntry:
+    """Return the requested entry, or the only loaded one if none is given."""
+    entries: list[ELifeConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
+    if entry_id:
+        entries = [e for e in entries if e.entry_id == entry_id]
+    if not entries:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="entry_not_loaded"
+        )
+    if len(entries) > 1:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="entry_id_required"
+        )
+    return entries[0]
+
+
+async def _async_register_visitor_car(call: ServiceCall) -> ServiceResponse:
+    """Register a visitor car and report whether the server confirmed it."""
+    entry = _get_loaded_entry(call.hass, call.data.get(ATTR_ENTRY_ID))
+    coordinator = entry.runtime_data
+    if not (coordinator.ev_room_key and coordinator.ev_user_key):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="visitor_car_keys_missing"
+        )
+
+    today = dt_util.now().date()
+    visit_date = call.data.get(ATTR_VISIT_DATE, today)
+    if visit_date < today:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="visit_date_in_past",
+            translation_placeholders={"visit_date": visit_date.isoformat()},
+        )
+
+    car_number = call.data[ATTR_CAR_NUMBER]
+    try:
+        response, confirmed = await coordinator.client.register_visitor_car(
+            coordinator.ev_room_key, coordinator.ev_user_key, car_number, visit_date
+        )
+    except ELifeAuthError as err:
+        entry.async_start_reauth(call.hass)
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="auth_failed"
+        ) from err
+    except ELifeCommandRejectedError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+    except ELifeError as err:
+        # The request may have been processed even though no usable response
+        # came back, so do not claim that it failed.
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="visitor_car_unconfirmed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+
+    return {
+        "status": "ok" if confirmed else "unconfirmed",
+        ATTR_CAR_NUMBER: car_number,
+        ATTR_VISIT_DATE: visit_date.isoformat(),
+        "response": response,
+    }
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register services and import YAML configuration."""
@@ -104,6 +205,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_CLEAR_TOKEN,
         async_handle_clear_token,
         schema=CLEAR_TOKEN_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_REGISTER_VISITOR_CAR,
+        _async_register_visitor_car,
+        schema=REGISTER_VISITOR_CAR_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     # Tokens used to live in one store shared by every entry.

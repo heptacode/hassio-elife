@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import date
 import json
 import logging
 from typing import Any
@@ -46,6 +47,10 @@ class ELifeAPIError(ELifeError):
     """Raised for non-auth API errors (bad payload, HTTP or network errors)."""
 
 
+class ELifeCommandRejectedError(ELifeAPIError):
+    """Raised when the server explicitly reports that a command failed."""
+
+
 class ELifeConnectionError(ELifeAPIError):
     """Raised when the server could not be reached (timeout, disconnect)."""
 
@@ -85,23 +90,29 @@ def is_auth_error_response(status: int, raw: str) -> bool:
     )
 
 
-def check_command_result(path: str, result: dict) -> None:
+def check_command_result(path: str, result: dict) -> bool:
     """Raise if a command response reports failure.
 
     The success format is not documented. Explicit failure values raise;
     anything else that is not a known success value is logged with the raw
     response so it can be investigated.
+
+    Returns True only if the response is a known success value.
     """
     marker = result.get("result")
     value = str(marker).strip().lower() if marker is not None else None
     if value in COMMAND_FAILURE_RESULTS:
-        raise ELifeAPIError(f"{path} rejected the command: {_short(result)}")
+        raise ELifeCommandRejectedError(
+            f"{path} rejected the command: {_short(result)}"
+        )
     if value not in COMMAND_SUCCESS_RESULTS:
         _LOGGER.warning(
             "Unexpected response to %s, the command may not have been applied: %s",
             path,
             _short(result),
         )
+        return False
+    return True
 
 
 def _short(value: Any, limit: int = 500) -> str:
@@ -273,13 +284,20 @@ class ELifeAPIClient:
     # ------------------------------------------------------------------
 
     async def _request(
-        self, path: str, payload: dict, *, priority: bool = False
+        self,
+        path: str,
+        payload: dict,
+        *,
+        priority: bool = False,
+        retry_connection: bool = True,
     ) -> dict:
         """POST to BASE_URL/path with auth headers.
 
         Retries once on an auth error (after re-login) and once on a connection
-        error such as a dropped keep-alive connection. Every command the API
-        exposes sets an absolute state, so sending it twice is harmless.
+        error such as a dropped keep-alive connection. Device commands set an
+        absolute state, so sending them twice is harmless. Requests that create
+        something must pass ``retry_connection=False``: the server may have
+        processed the request even though the response was lost.
 
         Polling requests share a concurrency limit. ``priority`` requests (user
         commands) skip it so they never wait behind a polling cycle.
@@ -303,7 +321,7 @@ class ELifeAPIClient:
                         payload,
                     )
             except ELifeConnectionError as err:
-                if conn_retried:
+                if conn_retried or not retry_connection:
                     raise
                 conn_retried = True
                 _LOGGER.debug("Retrying %s after: %s", path, err)
@@ -422,6 +440,35 @@ class ELifeAPIClient:
         )
         check_command_result("elevator call", result)
         return result
+
+    async def register_visitor_car(
+        self, room_key: str, user_key: str, car_number: str, visit_date: date
+    ) -> tuple[dict, bool]:
+        """Register a visitor car for one day.
+
+        Returns (response, confirmed). ``confirmed`` is False if the response
+        is not a known success value.
+        """
+        path = "controls/visitorCarAdd.ajax"
+        result = await self._request(
+            path,
+            {
+                "header": {
+                    "category": "board",
+                    "type": "visitor_car_book_add",
+                    "command": "control_request",
+                },
+                "data": {
+                    "roomkey": room_key,
+                    "userkey": user_key,
+                    "car_num": car_number,
+                    "reg_date": visit_date.isoformat(),
+                },
+            },
+            priority=True,
+            retry_connection=False,
+        )
+        return result, check_command_result(path, result)
 
     # ------------------------------------------------------------------
     # Monitoring

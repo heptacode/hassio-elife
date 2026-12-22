@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import ServerDisconnectedError
@@ -153,6 +154,22 @@ async def test_retries_once_on_disconnect(hass: HomeAssistant, no_retry_delay) -
     client._session.post = post
     assert await client.control_light("x", "on") == {"data": {}}
     assert calls.count("device/control.ajax") == 2
+
+
+async def test_visitor_car_not_resent_on_disconnect(
+    hass: HomeAssistant, no_retry_delay
+) -> None:
+    """The first request may have been processed; resending could duplicate it."""
+    client = _client(hass)
+    client._token = "tok"
+    path = "controls/visitorCarAdd.ajax"
+    post, calls = _session_post({path: [ServerDisconnectedError()]})
+    client._session.post = post
+    with pytest.raises(ELifeConnectionError):
+        await client.register_visitor_car(
+            "room", "user", "12가3456", date(2026, 12, 24)
+        )
+    assert calls.count(path) == 1
 
 
 async def test_connection_error_after_retry(
