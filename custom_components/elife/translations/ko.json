@@ -108,6 +108,21 @@
     },
     "entry_not_found": {
       "message": "ID가 {entry_id}인 e-Life 설정 항목이 없습니다."
+    },
+    "entry_not_loaded": {
+      "message": "불러온 e-Life 설정 항목이 없습니다."
+    },
+    "entry_id_required": {
+      "message": "e-Life 설정 항목이 여러 개입니다. entry_id를 지정해 주세요."
+    },
+    "visitor_car_keys_missing": {
+      "message": "방문차량을 등록하려면 e-Life 설정에 ev_room_key와 ev_user_key를 입력해 주세요."
+    },
+    "visit_date_in_past": {
+      "message": "방문 날짜 {visit_date}은(는) 이미 지났습니다."
+    },
+    "visitor_car_unconfirmed": {
+      "message": "방문차량 등록 여부를 확인할 수 없습니다. 다시 시도하기 전에 e-Life 앱에서 확인해 주세요: {error}"
     }
   },
   "services": {
@@ -118,6 +133,24 @@
         "entry_id": {
           "name": "설정 항목 ID",
           "description": "비워 두면 모든 e-Life 항목의 토큰을 지웁니다."
+        }
+      }
+    },
+    "register_visitor_car": {
+      "name": "방문차량 등록",
+      "description": "방문차량을 하루 단위로 등록합니다.",
+      "fields": {
+        "car_number": {
+          "name": "차량 번호",
+          "description": "방문차량 번호. 공백은 무시합니다."
+        },
+        "visit_date": {
+          "name": "방문 날짜",
+          "description": "방문하는 날짜. 비워 두면 오늘로 등록합니다."
+        },
+        "entry_id": {
+          "name": "설정 항목 ID",
+          "description": "e-Life 항목이 여러 개일 때만 필요합니다."
         }
       }
     }

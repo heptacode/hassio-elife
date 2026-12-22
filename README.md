@@ -77,7 +77,7 @@ elife_device_uuid: "디바이스 UUID"
 | `vent_uid`, `elevator_uid` | O | 환기, 엘리베이터 UID |
 | `elevator_direction` | | 엘리베이터 호출 방향. 기본값 `down` |
 | `door_lock_uid` | | 도어락 UID. 있을 때만 도어락 센서 생성 |
-| `ev_room_key`, `ev_user_key` | | 둘 다 있을 때만 충전기 센서 생성 |
+| `ev_room_key`, `ev_user_key` | | 충전기 센서와 방문차량 등록에 사용. 둘 다 있을 때만 동작 |
 
 YAML이 기준입니다. YAML을 고치고 재시작하면 기존 설정 항목에 그대로 반영됩니다.
 
@@ -103,6 +103,28 @@ YAML이 기준입니다. YAML을 고치고 재시작하면 기존 설정 항목�
 | 필드 | 설명 |
 | --- | --- |
 | `entry_id` | 선택. 비우면 모든 e-Life 항목에 적용 |
+
+### `elife.register_visitor_car`
+
+방문차량을 하루 단위로 등록합니다. `ev_room_key`와 `ev_user_key` 설정이 필요합니다.
+`controls/visitorCarAdd.ajax` 요청 본문의 `roomkey`, `userkey`가 각각 이 값입니다.
+
+| 필드 | 설명 |
+| --- | --- |
+| `car_number` | 필수. 차량 번호. 공백은 무시 |
+| `visit_date` | 선택. 방문 날짜(`YYYY-MM-DD`). 비우면 오늘 |
+| `entry_id` | e-Life 항목이 여러 개일 때만 필수 |
+
+```yaml
+action: elife.register_visitor_car
+data:
+  car_number: "12가3456"
+  visit_date: "2026-12-24"
+response_variable: result
+```
+
+응답의 `status`는 서버가 성공을 알리면 `ok`, 알 수 없는 응답이면 `unconfirmed`입니다. 서버 응답 원문은 `response`에 있습니다.
+`unconfirmed`이거나 연결 오류가 나면 이미 등록되었을 수 있으니, 다시 시도하기 전에 앱에서 확인하세요.
 
 ## 문제 해결
 

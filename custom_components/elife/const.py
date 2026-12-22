@@ -83,7 +83,10 @@ def storage_key(entry_id: str) -> str:
 
 # Services
 SERVICE_CLEAR_TOKEN: Final = "clear_token"
+SERVICE_REGISTER_VISITOR_CAR: Final = "register_visitor_car"
 ATTR_ENTRY_ID: Final = "entry_id"
+ATTR_CAR_NUMBER: Final = "car_number"
+ATTR_VISIT_DATE: Final = "visit_date"
 
 # Device
 MANUFACTURER: Final = "DL E&C"
